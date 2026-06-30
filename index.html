@@ -1,0 +1,775 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>JSON Util</title>
+<style>
+  :root {
+    --bg: #fff; --fg: #1a1a1a; --panel: #f7f7f7; --border: #ddd;
+    --key: #a31515; --str: #0a7c2f; --num: #098658; --bool: #0451a5; --null: #808080;
+    --bracket: #555; --bracket-active: #ff9800; --selected-bg: #cce4ff;
+    --match-bg: #ffef7a; --divider: #ccc;
+    --btn-bg: #fff; --btn-fg: #1a1a1a; --btn-hover: #eee;
+  }
+  [data-theme="dark"] {
+    --bg: #1e1e1e; --fg: #d4d4d4; --panel: #252526; --border: #3c3c3c;
+    --key: #9cdcfe; --str: #ce9178; --num: #b5cea8; --bool: #569cd6; --null: #808080;
+    --bracket: #d4d4d4; --bracket-active: #ffae42; --selected-bg: #094771;
+    --match-bg: #6b5300; --divider: #3c3c3c;
+    --btn-bg: #2d2d2d; --btn-fg: #d4d4d4; --btn-hover: #3d3d3d;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; font: 13px/1.5 ui-monospace,Menlo,Consolas,monospace; background: var(--bg); color: var(--fg); }
+  #app { display: grid; grid-template-rows: auto auto 1fr auto; height: 100vh; }
+  #toolbar { display: flex; gap: 6px; align-items: center; padding: 6px 10px; border-bottom: 1px solid var(--border); background: var(--panel); flex-wrap: wrap; }
+  #toolbar button, #toolbar select, #toolbar input { background: var(--btn-bg); color: var(--btn-fg); border: 1px solid var(--border); padding: 4px 8px; border-radius: 3px; font: inherit; }
+  #toolbar button:hover { background: var(--btn-hover); cursor: pointer; }
+  #toolbar .spacer { flex: 1; }
+  #main { display: grid; grid-template-columns: 1fr 4px 1fr; min-height: 0; }
+  #editor-pane, #tree-pane { overflow: auto; padding: 8px; }
+  #editor { width: 100%; height: 100%; resize: none; border: none; outline: none; background: var(--bg); color: var(--fg); font: inherit; }
+  #divider { background: var(--divider); cursor: col-resize; }
+  #tree { white-space: pre; }
+  #status { display: flex; gap: 12px; padding: 4px 10px; border-top: 1px solid var(--border); background: var(--panel); font-size: 12px; }
+  #status .path { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .node { padding-left: 16px; position: relative; }
+  .node-row { padding: 1px 4px; border-radius: 2px; cursor: default; }
+  .node-row:hover { background: rgba(127,127,127,0.12); }
+  .tk-key { color: var(--key); }
+  .tk-str { color: var(--str); }
+  .tk-num { color: var(--num); }
+  .tk-bool { color: var(--bool); }
+  .tk-null { color: var(--null); }
+  .tk-bracket { color: var(--bracket); }
+  .tk-punct { color: var(--bracket); }
+  .toggle { display: inline-block; width: 12px; cursor: pointer; user-select: none; color: var(--null); }
+  .toggle:hover { color: var(--fg); }
+  .summary { color: var(--null); margin-left: 4px; }
+  .tk-bracket.pair-active { background: var(--bracket-active); color: #000; border-radius: 2px; padding: 0 2px; cursor: pointer; }
+  .tk-bracket[data-pair-id] { cursor: pointer; }
+  #toast { position: fixed; top: 14px; right: 14px; background: var(--panel); color: var(--fg); border: 1px solid var(--border); padding: 8px 12px; border-radius: 4px; box-shadow: 0 2px 8px rgba(0,0,0,0.3); opacity: 0; transition: opacity 0.2s; pointer-events: none; max-width: 320px; }
+  #toast.show { opacity: 1; }
+  #status-result.err { color: #e06c75; cursor: pointer; }
+  #status-result.ok { color: var(--num); }
+  #tree.placeholder { color: var(--null); }
+  .node-row.selected { box-shadow: inset 2px 0 0 var(--bool); }
+  .actions { display: none; margin-left: 6px; gap: 4px; }
+  .node-row:hover .actions { display: inline-flex; }
+  .actions button { background: transparent; border: 1px solid var(--border); color: var(--fg); padding: 0 4px; font-size: 11px; border-radius: 2px; cursor: pointer; }
+  .actions button:hover { background: var(--btn-hover); }
+  .nested-toggle { color: var(--bool); cursor: pointer; margin-left: 4px; border: 1px dashed var(--bool); border-radius: 2px; padding: 0 3px; font-size: 11px; }
+  .node-row.match { background: var(--match-bg); }
+  .node-row.match-current { background: var(--bracket-active); color: #000; box-shadow: inset 3px 0 0 #c00; }
+  #search-box { width: 200px; }
+  #match-info { font-size: 12px; color: var(--null); min-width: 50px; text-align: center; }
+  body[data-layout="single"] #main { grid-template-columns: 1fr; }
+  body[data-layout="single"] #divider, body[data-layout="single"] #editor-pane.hidden, body[data-layout="single"] #tree-pane.hidden { display: none; }
+  #mode-tabs { display: none; gap: 4px; padding: 4px 10px; border-bottom: 1px solid var(--border); background: var(--panel); }
+  body[data-layout="single"] #mode-tabs { display: flex; }
+  #mode-tabs button { font: inherit; background: transparent; border: 1px solid var(--border); color: var(--fg); padding: 4px 8px; border-radius: 3px; cursor: pointer; }
+  #mode-tabs button:hover { background: var(--btn-hover); }
+  #mode-tabs button.active { background: var(--btn-hover); }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="toolbar">
+    <button data-action="format">格式化</button>
+    <button data-action="compress">压缩</button>
+    <button data-action="escape">转义</button>
+    <button data-action="unescape">反转义</button>
+    <span style="width:8px"></span>
+    <button data-action="expand-all">全部展开</button>
+    <button data-action="collapse-all">全部折叠</button>
+    <select id="expand-level" title="展开到 N 层">
+      <option value="">展开到…</option>
+      <option value="1">1 层</option>
+      <option value="2">2 层</option>
+      <option value="3">3 层</option>
+      <option value="4">4 层</option>
+      <option value="999">全部</option>
+    </select>
+    <span class="spacer"></span>
+    <input id="search-box" type="search" placeholder="搜索 key/value">
+    <select id="search-scope"><option value="both">both</option><option value="key">key</option><option value="value">value</option></select>
+    <span id="match-info"></span>
+    <button data-action="match-prev" title="上一个">↑</button>
+    <button data-action="match-next" title="下一个">↓</button>
+    <button data-action="theme">🌙</button>
+    <button data-action="layout">⇆</button>
+  </div>
+  <div id="mode-tabs">
+    <button data-mode="edit" class="active">📝 编辑</button>
+    <button data-mode="view">🌲 视图</button>
+  </div>
+  <div id="main">
+    <div id="editor-pane"><textarea id="editor" placeholder="在此粘贴 JSON 开始分析"></textarea></div>
+    <div id="divider"></div>
+    <div id="tree-pane"><div id="tree">在左侧粘贴 JSON 开始分析</div></div>
+  </div>
+  <div id="status">
+    <span class="path" id="status-path"></span>
+    <span id="status-type"></span>
+    <span id="status-result">就绪</span>
+  </div>
+</div>
+<div id="toast"></div>
+<script>
+(function () {
+  window.__jsonTool = window.__jsonTool || {};
+
+  const Parser = (function () {
+    function positionToLineCol(text, pos) {
+      let line = 1, col = 1;
+      const end = Math.min(Math.max(pos, 0), text.length);
+      for (let i = 0; i < end; i++) {
+        if (text[i] === '\n') { line++; col = 1; }
+        else { col++; }
+      }
+      return { line, col };
+    }
+
+    function lineColToPosition(text, line, col) {
+      let pos = 0, l = 1;
+      while (pos < text.length && l < line) {
+        if (text[pos] === '\n') l++;
+        pos++;
+      }
+      return pos + Math.max(col - 1, 0);
+    }
+
+    function extractPosition(text, msg) {
+      // Old V8 / Node <22:  "... at position 42"
+      let m = msg.match(/\bat\s+position\s+(\d+)/i);
+      if (m) return parseInt(m[1], 10);
+
+      // Firefox:  "JSON.parse: ... at line 3 column 5 of the JSON data"
+      m = msg.match(/line\s+(\d+)\s+column\s+(\d+)/i);
+      if (m) return lineColToPosition(text, parseInt(m[1], 10), parseInt(m[2], 10));
+
+      // Modern V8 (Chrome >=120 / Node >=22):
+      //   `Unexpected token 'X', "<source snippet>" is not valid JSON`
+      // The snippet is embedded literally (actual newlines, unescaped quotes).
+      // Strip the known suffix and prefix to extract the snippet, then locate it.
+      const suffix = '" is not valid JSON';
+      if (msg.endsWith(suffix)) {
+        const withoutSuffix = msg.slice(0, -suffix.length);
+        const mPrefix = withoutSuffix.match(/^Unexpected token\s+'[^']*',\s+"/);
+        if (mPrefix) {
+          const snippet = withoutSuffix.slice(mPrefix[0].length);
+          const base = text.indexOf(snippet);
+          if (base >= 0) {
+            const tok = msg.match(/Unexpected token\s+'([^']+)'/);
+            if (tok) {
+              const within = snippet.indexOf(tok[1]);
+              if (within >= 0) return base + within;
+            }
+            return base;
+          }
+        }
+      }
+
+      return null;
+    }
+
+    function parse(text) {
+      try {
+        return { ok: true, value: JSON.parse(text) };
+      } catch (e) {
+        const msg = e.message || 'Parse error';
+        const pos = extractPosition(text, msg);
+        if (pos === null) {
+          return { ok: false, error: { line: null, col: null, message: msg, position: null } };
+        }
+        const { line, col } = positionToLineCol(text, pos);
+        return { ok: false, error: { line, col, message: msg, position: pos } };
+      }
+    }
+
+    return { parse, _positionToLineCol: positionToLineCol, _extractPosition: extractPosition };
+  })();
+
+  const TreeModel = (function () {
+    const LEGAL_KEY = /^[A-Za-z_$][\w$]*$/;
+    let idCounter = 0;
+
+    function formatPath(parentPath, key) {
+      if (typeof key === 'number') return parentPath + '[' + key + ']';
+      if (LEGAL_KEY.test(key)) return parentPath + '.' + key;
+      return parentPath + "['" + key.replace(/\\/g, '\\\\').replace(/'/g, "\\'") + "']";
+    }
+
+    function detectNestedParseable(s) {
+      if (typeof s !== 'string') return false;
+      const t = s.trim();
+      if (t.length < 2) return false;
+      const c = t[0];
+      if (c !== '{' && c !== '[') return false;
+      try { JSON.parse(t); return true; } catch { return false; }
+    }
+
+    function typeOf(v) {
+      if (v === null) return 'null';
+      if (Array.isArray(v)) return 'array';
+      return typeof v; // object | string | number | boolean
+    }
+
+    function buildNode(value, key, parent, path) {
+      const type = typeOf(value);
+      const node = {
+        id: 'n_' + (++idCounter),
+        key, type,
+        value: (type === 'object' || type === 'array') ? null : value,
+        children: [],
+        parent,
+        path,
+        collapsed: false,
+        nestedParseable: type === 'string' ? detectNestedParseable(value) : false,
+        nestedExpanded: false,
+      };
+      if (type === 'object') {
+        for (const k of Object.keys(value)) {
+          node.children.push(buildNode(value[k], k, node, formatPath(path, k)));
+        }
+      } else if (type === 'array') {
+        for (let i = 0; i < value.length; i++) {
+          node.children.push(buildNode(value[i], i, node, formatPath(path, i)));
+        }
+      }
+      return node;
+    }
+
+    function build(value) {
+      return buildNode(value, null, null, '$');
+    }
+
+    return { build, _formatPath: formatPath };
+  })();
+
+  const TreeView = (function () {
+    let pairCounter = 0;
+    let currentRoot = null;
+    let currentContainer = null;
+    let selectedId = null;
+    let onSelectCallback = null;
+
+    function esc(s) { return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+    function jsonStr(s) { return '"' + esc(JSON.stringify(s).slice(1,-1)) + '"'; }
+
+    function renderValue(node) {
+      if (node.type === 'string') return '<span class="tk-str">' + jsonStr(node.value) + '</span>';
+      if (node.type === 'number') return '<span class="tk-num">' + esc(node.value) + '</span>';
+      if (node.type === 'boolean') return '<span class="tk-bool">' + esc(node.value) + '</span>';
+      if (node.type === 'null') return '<span class="tk-null">null</span>';
+      return '';
+    }
+
+    function summary(node) {
+      const n = node.children.length;
+      return (node.type === 'object' ? '{...} ' + n + ' keys' : '[...] ' + n + ' items');
+    }
+
+    function actionsHtml(nodeId) {
+      return '<span class="actions">' +
+        '<button data-act="copy-json" data-node-id="' + nodeId + '" title="复制此节点的 JSON 子树">📋 JSON</button>' +
+        '<button data-act="copy-path" data-node-id="' + nodeId + '" title="复制此节点的 JSONPath">🔗 Path</button>' +
+        '</span>';
+    }
+
+    function ensureNestedChildren(node) {
+      if (!node.nestedParseable || !node.nestedExpanded) return;
+      if (node._nestedRoot) return;
+      try {
+        const v = JSON.parse(node.value);
+        node._nestedRoot = TreeModel.build(v);
+        node._nestedRoot.parent = node;
+        node._nestedRoot.path = node.path + '@';
+      } catch {}
+    }
+
+    function renderNode(node, isLast) {
+      const sel = (node.id === selectedId) ? ' selected' : '';
+      const mat = node._match ? (node.id === currentMatchId ? ' match match-current' : ' match') : '';
+      const parts = [];
+      parts.push('<div class="node" data-node-id="' + node.id + '">');
+      parts.push('<div class="node-row' + sel + mat + '" data-select="' + node.id + '">');
+
+      const isContainer = node.type === 'object' || node.type === 'array';
+      if (isContainer) {
+        parts.push('<span class="toggle" data-toggle="' + node.id + '">' + (node.collapsed ? '▶' : '▼') + '</span>');
+      } else {
+        parts.push('<span class="toggle"> </span>');
+      }
+
+      if (node.key !== null && typeof node.key !== 'number') {
+        parts.push('<span class="tk-key">' + jsonStr(node.key) + '</span><span class="tk-punct">: </span>');
+      }
+
+      if (isContainer) {
+        const open = node.type === 'object' ? '{' : '[';
+        const close = node.type === 'object' ? '}' : ']';
+        const pairId = 'p_' + (++pairCounter);
+        parts.push('<span class="tk-bracket" data-pair-id="' + pairId + '">' + open + '</span>');
+        if (node.collapsed) {
+          const firstKeys = node.children.slice(0, 5).map(c => String(c.key)).join(', ') + (node.children.length > 5 ? ', …' : '');
+          parts.push('<span class="summary" title="' + esc(firstKeys) + '">' + summary(node) + '</span>');
+          parts.push('<span class="tk-bracket" data-pair-id="' + pairId + '">' + close + '</span>');
+          if (!isLast) parts.push('<span class="tk-punct">,</span>');
+          parts.push(actionsHtml(node.id));
+          parts.push('</div></div>');
+          return parts.join('');
+        }
+        parts.push(actionsHtml(node.id));
+        parts.push('</div>');
+        parts.push('<div class="node-children">');
+        for (let i = 0; i < node.children.length; i++) {
+          parts.push(renderNode(node.children[i], i === node.children.length - 1));
+        }
+        parts.push('</div>');
+        parts.push('<div class="node-row"><span class="toggle"> </span><span class="tk-bracket" data-pair-id="' + pairId + '">' + close + '</span>' + (isLast ? '' : '<span class="tk-punct">,</span>') + '</div>');
+      } else {
+        // Leaf node
+        if (node.nestedParseable && node.nestedExpanded) {
+          ensureNestedChildren(node);
+          if (node._nestedRoot) {
+            // Display as nested object
+            parts.push('<span class="nested-toggle" data-nested="' + node.id + '">{} 收起</span>');
+            parts.push('</div>'); // close node-row
+            parts.push('<div class="node-children">');
+            parts.push(renderNode(node._nestedRoot, true));
+            parts.push('</div>');
+            if (!isLast) {
+              parts.push('<div class="node-row"><span class="toggle"> </span><span class="tk-punct">,</span></div>');
+            }
+            parts.push('</div>'); // close outer .node div
+            return parts.join('');
+          }
+        }
+        parts.push(renderValue(node));
+        if (node.nestedParseable) {
+          parts.push('<span class="nested-toggle" data-nested="' + node.id + '">{} 解析</span>');
+        }
+        if (!isLast) parts.push('<span class="tk-punct">,</span>');
+        parts.push(actionsHtml(node.id));
+        parts.push('</div>');
+      }
+      parts.push('</div>');
+      return parts.join('');
+    }
+
+    function findById(node, id) {
+      if (node.id === id) return node;
+      for (const c of node.children) {
+        const r = findById(c, id);
+        if (r) return r;
+      }
+      if (node._nestedRoot) {
+        const r = findById(node._nestedRoot, id);
+        if (r) return r;
+      }
+      return null;
+    }
+
+    function rerender() {
+      if (!currentRoot || !currentContainer) return;
+      pairCounter = 0;
+      currentContainer.innerHTML = renderNode(currentRoot, true);
+    }
+
+    function collapseAll(node) {
+      if (node.type === 'object' || node.type === 'array') node.collapsed = true;
+      if (node._nestedRoot) collapseAll(node._nestedRoot);
+      node.children.forEach(collapseAll);
+    }
+    function expandAll(node) {
+      node.collapsed = false;
+      if (node._nestedRoot) expandAll(node._nestedRoot);
+      node.children.forEach(expandAll);
+    }
+    function expandToLevel(node, max, depth = 0) {
+      if (node.type === 'object' || node.type === 'array') node.collapsed = depth >= max;
+      if (node._nestedRoot) expandToLevel(node._nestedRoot, max, depth + 1);
+      node.children.forEach(c => expandToLevel(c, max, depth + 1));
+    }
+
+    function selectNode(id) {
+      selectedId = id;
+      rerender();
+      const n = findById(currentRoot, id);
+      if (n && onSelectCallback) onSelectCallback(n);
+    }
+
+    function nodeToValue(node) {
+      if (node.type === 'object') {
+        const o = {}; node.children.forEach(c => o[c.key] = nodeToValue(c)); return o;
+      }
+      if (node.type === 'array') return node.children.map(nodeToValue);
+      return node.value;
+    }
+
+    async function copyText(text) {
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch {
+        return false;
+      }
+    }
+
+    function bindEvents(container, onSelect, toast) {
+      onSelectCallback = onSelect;
+      container.addEventListener('click', async (e) => {
+        const t = e.target;
+        const toggleId = t.getAttribute && t.getAttribute('data-toggle');
+        if (toggleId) {
+          const n = findById(currentRoot, toggleId);
+          if (n) { n.collapsed = !n.collapsed; rerender(); }
+          return;
+        }
+        const nestedId = t.getAttribute && t.getAttribute('data-nested');
+        if (nestedId) {
+          const n = findById(currentRoot, nestedId);
+          if (n) { n.nestedExpanded = !n.nestedExpanded; if (!n.nestedExpanded) n._nestedRoot = null; rerender(); }
+          return;
+        }
+        const act = t.getAttribute && t.getAttribute('data-act');
+        if (act) {
+          const id = t.getAttribute('data-node-id');
+          const n = findById(currentRoot, id);
+          if (!n) return;
+          let text;
+          if (act === 'copy-json') text = JSON.stringify(nodeToValue(n), null, 2);
+          else if (act === 'copy-path') text = n.path;
+          const ok = await copyText(text);
+          toast(ok ? '已复制' : '复制失败，请手动选取');
+          if (!ok) prompt('请手动复制：', text);
+          e.stopPropagation();
+          return;
+        }
+        const pairId = t.getAttribute && t.getAttribute('data-pair-id');
+        if (pairId) {
+          const pairs = container.querySelectorAll('[data-pair-id="' + pairId + '"]');
+          for (const el of pairs) {
+            if (el !== t) { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); break; }
+          }
+          return;
+        }
+        const selId = (t.closest && t.closest('[data-select]') || {}).getAttribute && t.closest('[data-select]').getAttribute('data-select');
+        if (selId) selectNode(selId);
+      });
+      container.addEventListener('mouseover', (e) => {
+        const pairId = e.target.getAttribute && e.target.getAttribute('data-pair-id');
+        if (pairId) container.querySelectorAll('[data-pair-id="' + pairId + '"]').forEach(el => el.classList.add('pair-active'));
+      });
+      container.addEventListener('mouseout', (e) => {
+        const pairId = e.target.getAttribute && e.target.getAttribute('data-pair-id');
+        if (pairId) container.querySelectorAll('[data-pair-id="' + pairId + '"]').forEach(el => el.classList.remove('pair-active'));
+      });
+    }
+
+    function render(root, container, onSelect, toast) {
+      currentRoot = root;
+      currentContainer = container;
+      selectedId = null;
+      rerender();
+      // Idempotency fix: bind events only once per container to prevent
+      // accumulating duplicate handlers on repeated render() calls.
+      if (!container._tvBound) {
+        bindEvents(container, onSelect, toast);
+        container._tvBound = true;
+      }
+    }
+
+    let foldSnapshot = null;
+    function snapshotFolds(node, map) {
+      map[node.id] = node.collapsed;
+      if (node._nestedRoot) snapshotFolds(node._nestedRoot, map);
+      node.children.forEach(c => snapshotFolds(c, map));
+    }
+    function restoreFolds(node, map) {
+      if (map[node.id] !== undefined) node.collapsed = map[node.id];
+      if (node._nestedRoot) restoreFolds(node._nestedRoot, map);
+      node.children.forEach(c => restoreFolds(c, map));
+    }
+    function clearMatch(node) {
+      node._match = false;
+      if (node._nestedRoot) clearMatch(node._nestedRoot);
+      node.children.forEach(clearMatch);
+    }
+    function valueMatchesQuery(node, q) {
+      if (node.type === 'string') {
+        if (node.nestedExpanded) return false;
+        return node.value.toLowerCase().includes(q);
+      }
+      if (node.type === 'number' || node.type === 'boolean' || node.type === 'null') return String(node.value).toLowerCase().includes(q);
+      return false;
+    }
+    function expandAncestors(node) {
+      let p = node.parent;
+      while (p) { p.collapsed = false; p = p.parent; }
+    }
+    function collectMatches(node, out) {
+      if (node._match) out.push(node);
+      if (node._nestedRoot) collectMatches(node._nestedRoot, out);
+      node.children.forEach(c => collectMatches(c, out));
+    }
+
+    let matches = [];
+    let matchIdx = -1;
+    let currentMatchId = null;
+
+    function setSearch(opts) {
+      if (!currentRoot) return { total: 0, idx: 0 };
+      const q = (opts.query || '').toLowerCase().trim();
+      clearMatch(currentRoot);
+      if (!q) {
+        if (foldSnapshot) { restoreFolds(currentRoot, foldSnapshot); foldSnapshot = null; }
+        matches = []; matchIdx = -1; currentMatchId = null;
+        rerender();
+        return { total: 0, idx: 0 };
+      }
+      if (!foldSnapshot) { foldSnapshot = {}; snapshotFolds(currentRoot, foldSnapshot); }
+      (function walk(node){
+        let hit = false;
+        if (opts.scope !== 'value' && node.key !== null && String(node.key).toLowerCase().includes(q)) hit = true;
+        if (opts.scope !== 'key' && valueMatchesQuery(node, q)) hit = true;
+        if (hit) { node._match = true; expandAncestors(node); }
+        if (node._nestedRoot) walk(node._nestedRoot);
+        node.children.forEach(walk);
+      })(currentRoot);
+      matches = []; collectMatches(currentRoot, matches);
+      matchIdx = matches.length ? 0 : -1;
+      currentMatchId = matches.length ? matches[0].id : null;
+      rerender();
+      scrollToCurrentMatch();
+      return { total: matches.length, idx: matchIdx + 1 };
+    }
+
+    function scrollToCurrentMatch() {
+      if (matchIdx < 0 || !matches[matchIdx]) return;
+      const id = matches[matchIdx].id;
+      currentContainer.querySelectorAll('.node-row.match-current').forEach(el => el.classList.remove('match-current'));
+      const el = currentContainer.querySelector('[data-node-id="' + id + '"] > .node-row');
+      if (el) { el.classList.add('match-current'); el.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
+      currentMatchId = id;
+    }
+    function nextMatch() { if (!matches.length) return { idx: 0, total: 0 }; matchIdx = (matchIdx + 1) % matches.length; scrollToCurrentMatch(); return { idx: matchIdx + 1, total: matches.length }; }
+    function prevMatch() { if (!matches.length) return { idx: 0, total: 0 }; matchIdx = (matchIdx - 1 + matches.length) % matches.length; scrollToCurrentMatch(); return { idx: matchIdx + 1, total: matches.length }; }
+
+    return { render, rerender, collapseAll, expandAll, expandToLevel, setSearch, nextMatch, prevMatch };
+  })();
+
+  const App = (function () {
+    let currentTree = null;
+
+    function toast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(toast._t);
+      toast._t = setTimeout(() => el.classList.remove('show'), 2500);
+    }
+
+    function renderTreeOrError(text) {
+      const tree = document.getElementById('tree');
+      const result = document.getElementById('status-result');
+      if (text.length > 5 * 1024 * 1024) {
+        const mb = (text.length / 1024 / 1024).toFixed(1);
+        if (!confirm('输入较大（' + mb + ' MB），可能卡顿，继续解析？')) {
+          result.textContent = '⏸ 已取消（输入 ' + mb + ' MB）';
+          result.className = '';
+          return;
+        }
+      }
+      if (!text.trim()) {
+        tree.textContent = '在左侧粘贴 JSON 开始分析';
+        tree.classList.add('placeholder');
+        result.textContent = '就绪'; result.className = '';
+        currentTree = null;
+        return;
+      }
+      const r = Parser.parse(text);
+      if (!r.ok) {
+        tree.textContent = 'JSON 无效，请检查左侧标红位置';
+        tree.classList.add('placeholder');
+        if (r.error.position === null) {
+          result.textContent = '❌ ' + r.error.message;
+          result.dataset.pos = '';
+        } else {
+          result.textContent = '❌ 第 ' + r.error.line + ' 行第 ' + r.error.col + ' 列：' + r.error.message;
+          result.dataset.pos = r.error.position;
+        }
+        result.className = 'err';
+        currentTree = null;
+        return;
+      }
+      tree.classList.remove('placeholder');
+      currentTree = TreeModel.build(r.value);
+      TreeView.render(currentTree, tree, (node) => {
+        const path = document.getElementById('status-path');
+        const type = document.getElementById('status-type');
+        path.textContent = node.path;
+        type.textContent = node.type;
+      }, toast);
+      const searchBox = document.getElementById('search-box');
+      const searchScope = document.getElementById('search-scope');
+      const matchInfo = document.getElementById('match-info');
+      if (searchBox && searchScope && matchInfo) {
+        const r2 = TreeView.setSearch({ query: searchBox.value, scope: searchScope.value });
+        matchInfo.textContent = r2.total ? r2.idx + '/' + r2.total : (searchBox.value ? '0/0' : '');
+      }
+      result.textContent = '✓ 已解析';
+      result.className = 'ok';
+    }
+
+    function getEditorText() { return document.getElementById('editor').value; }
+    function setEditorText(t) { document.getElementById('editor').value = t; renderTreeOrError(t); }
+
+    function handleFormat() {
+      const r = Parser.parse(getEditorText());
+      if (!r.ok) { toast('JSON 无效，无法格式化'); return; }
+      setEditorText(JSON.stringify(r.value, null, 2));
+    }
+    function handleCompress() {
+      const r = Parser.parse(getEditorText());
+      if (!r.ok) { toast('JSON 无效，无法压缩'); return; }
+      setEditorText(JSON.stringify(r.value));
+    }
+    function handleEscape() {
+      const t = getEditorText();
+      setEditorText(JSON.stringify(t));
+    }
+    function handleUnescape() {
+      try {
+        const v = JSON.parse(getEditorText());
+        if (typeof v !== 'string') { toast('当前内容不是 JSON 字符串字面量'); return; }
+        setEditorText(v);
+      } catch { toast('当前内容不是合法的 JSON 字符串字面量'); }
+    }
+
+    function jumpToErrorPos() {
+      const result = document.getElementById('status-result');
+      if (result.className !== 'err') return;
+      const posStr = result.dataset.pos;
+      if (!posStr && posStr !== '0') return;
+      const pos = parseInt(posStr, 10);
+      if (isNaN(pos)) return;
+      const ta = document.getElementById('editor');
+      ta.focus();
+      ta.setSelectionRange(pos, pos + 1);
+    }
+
+    function init() {
+      const editor = document.getElementById('editor');
+      editor.addEventListener('input', () => renderTreeOrError(editor.value));
+      document.getElementById('status-result').addEventListener('click', jumpToErrorPos);
+      const box = document.getElementById('search-box');
+      const scope = document.getElementById('search-scope');
+      const info = document.getElementById('match-info');
+      function updateInfo(r) { info.textContent = r.total ? r.idx + '/' + r.total : (box.value ? '0/0' : ''); }
+      let debounce;
+      function doSearch() {
+        clearTimeout(debounce);
+        debounce = setTimeout(() => {
+          const r = TreeView.setSearch({ query: box.value, scope: scope.value });
+          updateInfo(r);
+        }, 150);
+      }
+      box.addEventListener('input', doSearch);
+      scope.addEventListener('change', doSearch);
+      document.getElementById('toolbar').addEventListener('click', (e) => {
+        const a = e.target.getAttribute('data-action');
+        if (a === 'format') handleFormat();
+        else if (a === 'compress') handleCompress();
+        else if (a === 'escape') handleEscape();
+        else if (a === 'unescape') handleUnescape();
+        else if (a === 'match-next') updateInfo(TreeView.nextMatch());
+        else if (a === 'match-prev') updateInfo(TreeView.prevMatch());
+        else if (a === 'expand-all' && currentTree) { TreeView.expandAll(currentTree); TreeView.rerender(); }
+        else if (a === 'collapse-all' && currentTree) { TreeView.collapseAll(currentTree); TreeView.rerender(); }
+      });
+      document.getElementById('expand-level').addEventListener('change', (e) => {
+        if (!currentTree || !e.target.value) return;
+        TreeView.expandToLevel(currentTree, parseInt(e.target.value, 10));
+        TreeView.rerender();
+        e.target.value = '';
+      });
+      renderTreeOrError('');
+
+      // 主题
+      function applyTheme(t) {
+        document.documentElement.setAttribute('data-theme', t);
+        const btn = document.querySelector('[data-action="theme"]');
+        btn.textContent = (t === 'dark') ? '🌙' : '☀️';
+        try { localStorage.setItem('theme', t); } catch {}
+      }
+      const savedTheme = (() => { try { return localStorage.getItem('theme'); } catch { return null; } })();
+      applyTheme(savedTheme || 'dark');
+      document.querySelector('[data-action="theme"]').addEventListener('click', () => {
+        const cur = document.documentElement.getAttribute('data-theme');
+        applyTheme(cur === 'dark' ? 'light' : 'dark');
+      });
+
+      // 布局
+      let currentRatio = 0.5;
+      const main = document.getElementById('main');
+      function applyLayout(mode) {
+        document.body.setAttribute('data-layout', mode);
+        try { localStorage.setItem('layoutMode', mode); } catch {}
+        if (mode === 'single') {
+          // 默认显示编辑，清除内联样式以便 CSS 规则生效
+          main.style.gridTemplateColumns = '';
+          document.getElementById('editor-pane').classList.remove('hidden');
+          document.getElementById('tree-pane').classList.add('hidden');
+          document.querySelectorAll('#mode-tabs button').forEach(b => b.classList.toggle('active', b.dataset.mode === 'edit'));
+        } else {
+          // 恢复分割模式，重新应用分割比例
+          document.getElementById('editor-pane').classList.remove('hidden');
+          document.getElementById('tree-pane').classList.remove('hidden');
+          applySplit(currentRatio);
+        }
+      }
+      const savedLayout = (() => { try { return localStorage.getItem('layoutMode'); } catch { return null; } })();
+      applyLayout(savedLayout || 'split');
+      document.querySelector('[data-action="layout"]').addEventListener('click', () => {
+        const cur = document.body.getAttribute('data-layout');
+        applyLayout(cur === 'split' ? 'single' : 'split');
+      });
+      document.getElementById('mode-tabs').addEventListener('click', (e) => {
+        const m = e.target.dataset.mode;
+        if (!m) return;
+        document.querySelectorAll('#mode-tabs button').forEach(b => b.classList.toggle('active', b.dataset.mode === m));
+        document.getElementById('editor-pane').classList.toggle('hidden', m !== 'edit');
+        document.getElementById('tree-pane').classList.toggle('hidden', m !== 'view');
+      });
+
+      // 分隔线
+      const divider = document.getElementById('divider');
+      function applySplit(ratio) {
+        ratio = Math.max(0.2, Math.min(0.8, ratio));
+        currentRatio = ratio;
+        main.style.gridTemplateColumns = (ratio * 100) + '% 4px ' + ((1 - ratio) * 100) + '%';
+        try { localStorage.setItem('splitRatio', String(ratio)); } catch {}
+      }
+      const savedRatio = parseFloat((() => { try { return localStorage.getItem('splitRatio'); } catch { return null; } })() || '0.5');
+      applySplit(isFinite(savedRatio) ? savedRatio : 0.5);
+      let dragging = false;
+      divider.addEventListener('mousedown', (e) => { dragging = true; e.preventDefault(); });
+      window.addEventListener('mousemove', (e) => {
+        if (!dragging) return;
+        const rect = main.getBoundingClientRect();
+        const ratio = (e.clientX - rect.left) / rect.width;
+        applySplit(ratio);
+      });
+      window.addEventListener('mouseup', () => { dragging = false; });
+    }
+
+    return { init, toast };
+  })();
+
+  window.__jsonTool = Object.assign(window.__jsonTool || {}, { Parser, TreeModel, TreeView, App });
+  App.init();
+})();
+</script>
+</body>
+</html>
